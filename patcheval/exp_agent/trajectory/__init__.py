@@ -1,4 +1,4 @@
-"""Export independent CLI recordings as agent-transcript/v1 messages and metrics.
+"""Export CLI recordings as JSONL trajectories and usage metrics.
 
 Source-specific readers own capture recovery and usage observations. This entry
 point selects the reader, adds deployment provenance, and writes case artifacts.

@@ -221,7 +221,7 @@ def test_trae_source_total_mismatch_keeps_original_measurement(tmp_path):
     events = trae_rollout_sample()
     events[3]["payload"]["usage"]["total_tokens"] = 999
     write_trae_rollout(tmp_path, events)
-    with pytest.warns(RuntimeWarning, match="transcript_source_total_mismatch"):
+    with pytest.warns(RuntimeWarning, match="trajectory_source_total_mismatch"):
         records, metrics = build_trajectory(tmp_path, "traecli")
     response = next(r["message"] for r in records if r.get("call_id"))
     assert response["usage_metadata"]["total_tokens"] == 13

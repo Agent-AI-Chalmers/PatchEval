@@ -41,7 +41,7 @@ def normalize_usage(
     )
     reported = validate_token_count(total)
     if reported is not None and derived is not None and reported != derived:
-        warnings.warn("transcript_source_total_mismatch", RuntimeWarning, stacklevel=2)
+        warnings.warn("trajectory_source_total_mismatch", RuntimeWarning, stacklevel=2)
     if (
         input_tokens is not None
         and (cache_read or 0) + (cache_creation or 0) > input_tokens

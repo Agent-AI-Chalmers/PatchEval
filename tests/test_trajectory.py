@@ -1,4 +1,4 @@
-"""Artifact writing and shared transcript contract regressions."""
+"""Artifact writing and shared trajectory contract regressions."""
 
 import json
 

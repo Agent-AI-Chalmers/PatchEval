@@ -196,7 +196,7 @@ def test_opencode_optional_buckets_preserve_unknown_and_zero(count, tmp_path):
 
 def test_opencode_total_mismatch_keeps_raw_evidence(tmp_path):
     raw = {"input": 10, "output": 2, "total": 999}
-    with pytest.warns(RuntimeWarning, match="transcript_source_total_mismatch"):
+    with pytest.warns(RuntimeWarning, match="trajectory_source_total_mismatch"):
         messages, _ = export_opencode_session(
             tmp_path, {"messages": [{"info": {"role": "assistant", "tokens": raw}}]}, ""
         )
