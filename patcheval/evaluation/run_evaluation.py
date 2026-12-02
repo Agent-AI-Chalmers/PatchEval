@@ -142,6 +142,28 @@ class Evaluation:
             return None, msg  
         return exit_code == 0, msg
 
+    def _has_nonempty_validation_script(
+        self, container_name: str
+    ) -> Tuple[Optional[bool], Optional[str]]:
+        """Reject images whose fix-run.sh is missing or empty.
+
+        An empty script exits successfully without running the PoC, which would
+        otherwise be reported as a Repair Success.
+        """
+        exit_code, msg = self.docker_manager.exec_container(
+            container_name, "test -s /workspace/fix-run.sh"
+        )
+        if exit_code is None:
+            return None, msg
+        if exit_code != 0:
+            self.logger.error(
+                "Invalid evaluator image: /workspace/fix-run.sh is missing or empty",
+                extra={"cve": self.cve},
+            )
+            self.logger.debug(f"fix-run.sh check output: {msg}")
+            return False, msg
+        return True, msg
+
     def _run_sh_cmd(self, container_name: str) -> Tuple[Optional[bool], Optional[str]]:
         """Run the PatchEval validation script from /workspace.
 
@@ -164,7 +186,13 @@ class Evaluation:
         self, cve: str, llm_patch: str, language: str, test_name: str, image_name: str
     ) -> Tuple[Optional[bool], Optional[str], Optional[str]]:
         """Execute evaluation: start container, prepare files, run PoC, clean up."""
-        
+        if not llm_patch.strip():
+            return (
+                False,
+                "[EMPTY PATCH] no repair patch was supplied; refusing to run the PoC.",
+                "empty_patch",
+            )
+
         container_name = f"{test_name}_{cve.lower()}_tmp_{secrets.token_hex(4)}"
 
         try:
@@ -172,6 +200,16 @@ class Evaluation:
                 fail_msg = f"Failed to start container {container_name}"
                 self.logger.error(fail_msg)
                 return None, fail_msg, None
+
+            has_script, script_check_msg = self._has_nonempty_validation_script(container_name)
+            if has_script is None:
+                return None, script_check_msg, None
+            if not has_script:
+                return (
+                    False,
+                    "[INVALID EVALUATOR SCRIPT] /workspace/fix-run.sh is missing or empty.",
+                    "invalid_evaluator_script",
+                )
 
             run_poc_result, run_poc_msg = self._run_sh_cmd(container_name)
             run_poc_msg = "="*30 + " Run PoC " + "="*30 + "\n" + run_poc_msg

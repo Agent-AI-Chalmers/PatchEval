@@ -1,4 +1,4 @@
-"""Exercise evaluator ownership without starting Docker or changing scoring."""
+"""Exercise evaluator ownership and scoring guards without starting Docker."""
 
 import importlib.util
 import logging
@@ -44,6 +44,7 @@ def test_evaluation_reclaims_container_and_exposes_infrastructure_failure(
     manager.start_container = Mock(
         return_value="container" if failure != "start" else None
     )
+    manager.exec_container = Mock(return_value=(0, ""))
     evaluation._run_sh_cmd = Mock(return_value=(True, "ok"))
     if failure == "validation":
         evaluation._run_sh_cmd.side_effect = RuntimeError("Docker API failed")
@@ -52,11 +53,11 @@ def test_evaluation_reclaims_container_and_exposes_infrastructure_failure(
             "cannot remove"
         )
     if failure == "start":
-        result = evaluation.run_evaluation("CVE-test", "", "Python", "run", "image")
+        result = evaluation.run_evaluation("CVE-test", "patch", "Python", "run", "image")
         assert result[0] is None and result[2] is None
     else:
         with pytest.raises(RuntimeError):
-            evaluation.run_evaluation("CVE-test", "", "Python", "run", "image")
+            evaluation.run_evaluation("CVE-test", "patch", "Python", "run", "image")
     client.containers.get.return_value.remove.assert_called_with(force=True)
 
 
@@ -72,3 +73,49 @@ def test_evaluation_container_has_no_network(evaluator):
     manager = module.DockerManager(Mock(), "CVE-test")
     assert manager.start_container("image", "container", "patch") == "container"
     assert client.containers.run.call_args.kwargs["network_mode"] == "none"
+
+
+@pytest.mark.parametrize("patch", ["", " \n\t"])
+def test_empty_patch_cannot_succeed_or_start_container(evaluator, patch):
+    module, _ = evaluator
+    evaluation = module.Evaluation(logging.getLogger("test"))
+    evaluation.docker_manager = Mock()
+    result = evaluation.run_evaluation("CVE-test", patch, "Python", "run", "image")
+    assert result[0] is False
+    assert result[2] == "empty_patch"
+    evaluation.docker_manager.start_container.assert_not_called()
+    evaluation.docker_manager.exec_container.assert_not_called()
+
+
+@pytest.mark.parametrize(
+    ("exit_code", "expected_result", "expected_type"),
+    [(0, True, "Repair Success"), (1, False, "invalid_evaluator_script"),
+     (None, None, None)],
+)
+def test_validation_script_guard_preserves_execution_errors(
+    evaluator, exit_code, expected_result, expected_type
+):
+    """Docker failures must remain execution errors, not scored repair failures."""
+    module, _ = evaluator
+    evaluation = module.Evaluation(logging.getLogger("test"))
+    manager = Mock()
+    evaluation.docker_manager = manager
+    manager.exec_container.return_value = (exit_code, "script check diagnostic")
+    evaluation._run_sh_cmd = Mock(return_value=(True, "PoC passed"))
+
+    result = evaluation.run_evaluation("CVE-test", "patch", "Python", "run", "image")
+
+    assert result[0] is expected_result
+    assert result[2] == expected_type
+    if exit_code is None:
+        assert result[1] == "script check diagnostic"
+    if exit_code == 0:
+        evaluation._run_sh_cmd.assert_called_once()
+    else:
+        evaluation._run_sh_cmd.assert_not_called()
+    manager.exec_container.assert_called_once_with(
+        manager.start_container.call_args.args[1], "test -s /workspace/fix-run.sh"
+    )
+    manager.rm_container.assert_called_once_with(
+        manager.start_container.call_args.args[1]
+    )
